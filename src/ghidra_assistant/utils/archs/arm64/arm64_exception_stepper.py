@@ -232,6 +232,12 @@ class ARM64ExceptionStepper(ARM64Stepper):
 
         return targets
 
+    def next_instruction(self):
+        next_address = self.get_next_addr()
+        next_insn = self.cd.memdump_region(next_address, 4)
+        # Decode it
+        return self.sc.cs.disasm(next_insn, next_address).__next__()
+
     def step(self):
         c_insn = self.cd.memdump_region(self.pc, 4)
         c_insn_decoded = next(self.sc.cs.disasm(c_insn, self.pc))
