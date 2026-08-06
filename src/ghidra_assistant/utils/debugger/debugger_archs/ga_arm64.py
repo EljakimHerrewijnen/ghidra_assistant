@@ -114,7 +114,7 @@ class GA_arm64_debugger(BaseArch_debugger):
             received += self.read(4)
         return received
 
-    def memwrite_region(self, address, data):
+    def memwrite_region(self, address, data, check=False, passes=4):
         '''
         Write a blob of data to an address on the device.
 
@@ -122,11 +122,40 @@ class GA_arm64_debugger(BaseArch_debugger):
 
             :param (int): address: Address to write to
             :param (bytes): data: Binary data to write to the device
-            :param (Bool): check if data is really written by dumping the region and checking if it has changed
+            :param (Bool): check: if True, read the region back and re-write any
+                blocks the (lossy) transport dropped or mangled, up to `passes`
+                times; raise IOError if it still does not match.
+            :param (int): passes: max verify+rewrite rounds when check is True
         '''
         size = len(data)
         mem_param = struct.pack('<QI', address, size)
         self._memwrite_region_impl(mem_param, data)
+        if not check:
+            return
+
+        data = bytes(data)
+        for _ in range(passes):
+            got = bytes(self.memdump_region(address, size))
+            if got == data:
+                return
+            # rewrite each contiguous run of differing bytes
+            i = 0
+            while i < size:
+                if got[i] != data[i]:
+                    j = i
+                    while j < size and got[j] != data[j]:
+                        j += 1
+                    blk = data[i:j]
+                    self._memwrite_region_impl(struct.pack('<QI', address + i, len(blk)), blk)
+                    i = j
+                else:
+                    i += 1
+
+        got = bytes(self.memdump_region(address, size))
+        if got != data:
+            bad = sum(a != b for a, b in zip(got, data))
+            raise IOError(f"memwrite_region: {bad}/{size} bytes at {address:#x} "
+                          f"still mismatched after {passes} verify passes")
 
     def restore_and_jump(self, address : int):
         self.state.DEBUGGER_JUMP = struct.pack("<Q", address)
