@@ -70,9 +70,6 @@ class ConcreteDevice():
         debugger_region = range(debugger_location, debugger_location + 0x1000)
         storage_region = range(storage_location, storage_location + 0x1000)
 
-        if range_intersect(vbar_region, debugger_region) or range_intersect(debugger_region, storage_region) or range_intersect(storage_region, vbar_region):
-            raise ValueError("vbar, debugger and storage must be at least 0x1000 apart.")
-
         self.arch_dbg.storage_addr = storage_location
         self.arch_dbg.vector_table_addr = vbar_location
         self.arch_dbg.debugger_addr = debugger_location
