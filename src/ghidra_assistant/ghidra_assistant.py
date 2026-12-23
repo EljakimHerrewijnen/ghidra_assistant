@@ -17,6 +17,7 @@ class GhidraAssistant:
               - port: int
               - project_name: str
               - file_name: str
+              - program_id: str (complete Project:/folder/program.bin identity)
         """
         self.backend = backend
         self.backend_kwargs = backend_kwargs

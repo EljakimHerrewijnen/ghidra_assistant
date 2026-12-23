@@ -78,6 +78,20 @@ ga = GhidraAssistant(
 ```
 
 You can also pass `project_name` together with `file_name` to disambiguate further.
+For repeated filenames within the same project, use the complete program identity:
+
+```python
+ga = GhidraAssistant(
+    backend="mcp_hydra",
+    program_id="Project:/folder/program.bin",
+)
+```
+
+Selection reads each instance's program metadata, so folder labels and port changes
+do not affect matching. Mutations are rejected if the selected program changes.
+The Hydra backend's `set_allow_gui_changes(True)` explicitly permits writes to
+a program open in the desktop tool; it is disabled by default.
+Function bytes and sizes cover the complete instruction listing, excluding gaps.
 
 See `src/ghidra_assistant/Readme.md` for more examples including memory mapping and writing.
 
