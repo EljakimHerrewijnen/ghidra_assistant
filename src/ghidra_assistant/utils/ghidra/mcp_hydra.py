@@ -107,10 +107,20 @@ class _HydraClient:
 		if not base_url.endswith("/"):
 			base_url += "/"
 		self.base_url = base_url
+		self.expected_program_id: Optional[str] = None
+		self.allow_gui_changes = False
 
 	def _request(self, method: str, endpoint: str, *, params: Dict[str, Any] | None = None,
 				 json: Dict[str, Any] | None = None, timeout: int = 10) -> Dict[str, Any]:
+		if method != "GET" and self.expected_program_id:
+			program = self.get("program")
+			info = program.get("result")
+			actual = info.get("programId") if isinstance(info, dict) else None
+			if not program.get("success") or actual != self.expected_program_id:
+				raise ValueError(f"Ghidra program changed: expected {self.expected_program_id!r}, got {actual!r}")
 		url = urljoin(self.base_url, endpoint)
+		if method != "GET" and self.allow_gui_changes:
+			params = {**(params or {}), "allowGui": "true"}
 		try:
 			if requests is None:
 				return {"success": False, "error": "requests not installed", "status_code": None}
@@ -164,14 +174,15 @@ def _get_first(d: Dict[str, Any], *keys: str, default: Any = None) -> Any:
 
 class MCPHydraBackend(GhidraBackend):
 	def __init__(self, host: Optional[str] = None, port: Optional[int] = None,
-				 project_name: Optional[str] = None, file_name: Optional[str] = None) -> None:
+				 project_name: Optional[str] = None, file_name: Optional[str] = None,
+				 program_id: Optional[str] = None) -> None:
 		"""Hydra backend with instance auto-selection.
 
 		Selection logic:
 		1. Query /instances on the initial host:port (defaults from env if not supplied).
-		2. If project_name and/or file_name are provided, filter instances matching those fields.
-		3. If exactly one instance remains, connect to its url (host:that_port).
-		4. If no filters provided and exactly one instance exists, use it.
+		2. Inspect /program for actual project and complete program identity.
+		3. Filter by program_id, project_name and/or file_name when provided.
+		4. If exactly one instance remains, connect to its url (host:that_port).
 		5. Otherwise raise a ValueError requiring disambiguation.
 
 		Args:
@@ -179,6 +190,7 @@ class MCPHydraBackend(GhidraBackend):
 			port: Controller port (default env GHIDRA_HYDRA_PORT or 8192)
 			project_name: Optional project name to select instance
 			file_name: Optional loaded file/program name to select instance
+			program_id: Complete Ghidra program ID, e.g. Project:/folder/program.bin
 		"""
 		super().__init__()
 		root_host = host or _env("GHIDRA_HYDRA_HOST", "127.0.0.1")
@@ -199,9 +211,34 @@ class MCPHydraBackend(GhidraBackend):
 				instances = [direct_instance]
 		if not instances:
 			raise ValueError("No Hydra instances available (GET /instances failed or returned empty). Launch a Ghidra session and enable ghydraMCP in configure inside the tool!")
-		chosen = self._select_instance(instances, project_name, file_name)
+		# Folder labels in /instances are not the actual Ghidra project identity.
+		resolved_instances = []
+		for instance in instances:
+			instance_port = instance.get("port")
+			if instance_port is None:
+				continue
+			client = _HydraClient(f"http://{root_host}:{instance_port}/")
+			response = client.get("program")
+			info = response.get("result")
+			if not _result_ok(response) or not isinstance(info, dict):
+				continue
+			identity = info.get("programId")
+			if not isinstance(identity, str) or ":/" not in identity:
+				continue
+			resolved_instances.append({
+				**instance, "file": info.get("name"), "project": identity.split(":/", 1)[0],
+				"program_id": identity, "url": client.base_url,
+			})
+		instances = resolved_instances
+		candidates = instances
+		if program_id is not None:
+			candidates = [instance for instance in instances if instance["program_id"] == program_id]
+		chosen = self._select_instance(candidates, project_name, file_name)
 		if chosen is None:
-			raise ValueError(self._build_instance_error(instances, project_name, file_name))
+			raise ValueError(
+				f"Unable to match program_id={program_id!r}. " +
+				self._build_instance_error(instances, project_name, file_name)
+			)
 
 		# Re-point client to chosen instance if different port
 		inst_url = chosen.get("url") or chosen.get("instance") or chosen.get("_url")
@@ -216,6 +253,9 @@ class MCPHydraBackend(GhidraBackend):
 		self.base_url = inst_url
 		self.http = _HydraClient(self.base_url)
 		self.current_instance_info = chosen
+		self.program_id = chosen["program_id"]
+		self.http.expected_program_id = self.program_id
+		self.verify_program()
 
 		# Provide Mem-compatible callable for reads after final base_url chosen
 		def _read_memory(addr: int | str, size: int) -> bytes:
@@ -369,6 +409,12 @@ class MCPHydraBackend(GhidraBackend):
 		if _result_ok(r) and isinstance(r["result"], dict):
 			return r["result"]
 		return None
+
+	def verify_program(self) -> None:
+		info = self.get_program_info()
+		actual = info.get("programId") if isinstance(info, dict) else None
+		if actual != self.program_id:
+			raise ValueError(f"Ghidra program changed: expected {self.program_id!r}, got {actual!r}")
 
 	def get_capabilities(self) -> Optional[Dict[str, Any]]:
 		"""Return server feature/capability flags (GET /capabilities)."""
@@ -531,15 +577,19 @@ class MCPHydraBackend(GhidraBackend):
 		address = basicFunction.address
 
 		# Disassembly
-		dis_r = self.http.get(f"functions/{address}/disassembly")
+		dis_r = self.http.get(f"functions/{address}/disassembly", params={"limit": 0})
 		disassembly: List[str] = []
+		raw_bytes = bytearray()
 		if _result_ok(dis_r) and isinstance(dis_r["result"], dict):
 			ins = dis_r["result"].get("instructions", [])
 			if isinstance(ins, list):
+				if len(ins) != dis_r["result"].get("totalInstructions", len(ins)):
+					raise ValueError("Ghidra returned a truncated function listing")
 				for i in ins:
 					if isinstance(i, dict):
 						a = str(i.get("address", ""))
 						b = str(i.get("bytes", ""))
+						raw_bytes.extend(bytes.fromhex(b))
 						m = str(i.get("mnemonic", ""))
 						o = str(i.get("operands", ""))
 						disassembly.append(f"{a}: {b}  {m} {o}".rstrip())
@@ -549,8 +599,8 @@ class MCPHydraBackend(GhidraBackend):
 		if _result_ok(dec_r) and isinstance(dec_r["result"], dict):
 			decompiled_code = _get_first(dec_r["result"], "decompiled", "ccode", "decompiled_text", default="") or None
 
-		# Bytes: try to derive size from disassembly span; otherwise default
-		raw_bytes = self.mem[int(address, 16): int(address, 16) + 0x100]  # up to 256 bytes
+		# Concatenate instruction ranges; exclude gaps and neighboring functions.
+		raw_bytes = bytes(raw_bytes)
 		size = len(raw_bytes)
 
 		# Arguments
@@ -674,6 +724,10 @@ class MCPHydraBackend(GhidraBackend):
 	def rename_function_by_address(self, function_address: str, new_name: str) -> bool:
 		r = self.http.patch(f"functions/{function_address}", json={"name": new_name})
 		return bool(r.get("success"))
+
+	def set_allow_gui_changes(self, allow: bool) -> None:
+		"""Opt in to API mutations of a program open in the desktop tool."""
+		self.http.allow_gui_changes = bool(allow)
 
 	def rename_function(self, old_name: str, new_name: str) -> bool:
 		r = self.http.patch(f"functions/by-name/{quote(old_name)}", json={"name": new_name})
@@ -1241,9 +1295,26 @@ class MCPHydraBackend(GhidraBackend):
 	def memory_list_segments(self) -> List[Dict[str, Any]]:
 		"""List memory segments/blocks if the endpoint is available."""
 		for ep in ("memory/blocks", "memory/segments", "segments"):
-			r = self.http.get(ep)
-			if _result_ok(r) and isinstance(r["result"], list):
-				return r["result"]
+			blocks = []
+			while True:
+				r = self.http.get(ep, params={"offset": len(blocks), "limit": 100})
+				if not _result_ok(r) or not isinstance(r["result"], list):
+					if blocks:
+						raise ValueError("Unable to read the complete Ghidra memory map")
+					break
+				page = r["result"]
+				if not page:
+					if isinstance(r.get("size"), int) and len(blocks) < r["size"]:
+						raise ValueError("Incomplete Ghidra memory map pagination")
+					return blocks
+				if blocks and page == blocks[:len(page)]:
+					raise ValueError("Ghidra memory map endpoint did not advance pagination")
+				blocks.extend(page)
+				if isinstance(r.get("size"), int):
+					if len(blocks) >= r["size"]:
+						return blocks
+				elif len(page) < 100:
+					return blocks
 		return []
 
 	def memory_list_blocks(self) -> List[Dict[str, Any]]:
