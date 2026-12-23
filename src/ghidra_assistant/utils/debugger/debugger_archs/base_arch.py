@@ -62,14 +62,19 @@ class BaseArch_debugger():
         self.write(mem_param)
 
         received = b""
-        blk_sz = self.transmission_size
         while len(received) < size:
-            if (remaining := size - len(received)) < self.transmission_size:
-                blk_sz = remaining
-            d = self.read(blk_sz)
-            if len(d) == blk_sz:
-                self.write(b"ACK\x00")
-            received += d
+            remaining = size - len(received)
+            blk_sz = self.transmission_size if remaining >= self.transmission_size else remaining
+            # Accumulate the whole block before ACKing. A single self.read() can
+            # return a short transfer (transport/DWC3 packetisation); the old code
+            # only ACKed on an exact-length read, so a short read skipped the ACK
+            # and desynced every following block -> silent garbage on multi-block
+            # reads. Reading until the block is complete keeps the stream aligned.
+            block = b""
+            while len(block) < blk_sz:
+                block += self.read(blk_sz - len(block))
+            self.write(b"ACK\x00")
+            received += block
 
         # The Gupje PEEK loop is `for (i = 0; i <= size; i += block)`, so when
         # size is an exact multiple of the block size it runs one extra
