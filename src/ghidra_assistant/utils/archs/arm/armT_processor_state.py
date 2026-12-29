@@ -71,7 +71,7 @@ class ARMThumb_Concrete_State:
         return self.baddr + config * 4
 
     def write_config(self, config, value : int, do_not_sync=False):
-        self.debugger.memwrite_region(self.config_addr(config), struct.pack("<Q", value))
+        self.debugger.memwrite_region(self.config_addr(config), struct.pack("<I", value))
         if do_not_sync:
             return
         if self.auto_sync:

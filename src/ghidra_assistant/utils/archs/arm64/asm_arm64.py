@@ -21,6 +21,13 @@ class ShellcodeCrafterARM64(ShellcodeCrafter):
         self.eret_ins = ks_to_bytes(self.ks.asm("ERET"))
         self.ret_ins = ks_to_bytes(self.ks.asm("RET"))
 
+    def assemble(self, source, address=0):
+        '''
+        Assemble source code at an address. Text after // is a comment. Returns bytes.
+        '''
+        lines = [line.split("//")[0].rstrip() for line in source.splitlines()]
+        return bytes(self.ks.asm("\n".join(lines), address)[0])
+
     def fill_with_nops(self, shellcode, length):
         if(length % 4 != 0):
             error("Invalid instruction length!")

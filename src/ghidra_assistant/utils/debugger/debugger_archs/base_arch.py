@@ -11,10 +11,7 @@ class BaseArch_debugger():
         self.debugger_addr = debugger_addr
         self.storage_addr = storage_addr
         self.transmission_size=transmission_size
-        # Size of the Gupje debugger's per-block POKE acknowledgement ("OK").
-        # Part of the generic Gupje protocol; the transport (read/write) is the
-        # caller's responsibility.
-        self.ok_read_size = 2
+        self.ok_read_size = 2  # length of the "OK" after each POKE block
         self.sc = ShellcodeCrafter(None, None)
 
     def create_debugger_vbar(self) -> bytes:
@@ -65,23 +62,19 @@ class BaseArch_debugger():
         while len(received) < size:
             remaining = size - len(received)
             blk_sz = self.transmission_size if remaining >= self.transmission_size else remaining
-            # Accumulate the whole block before ACKing. A single self.read() can
-            # return a short transfer (transport/DWC3 packetisation); the old code
-            # only ACKed on an exact-length read, so a short read skipped the ACK
-            # and desynced every following block -> silent garbage on multi-block
-            # reads. Reading until the block is complete keeps the stream aligned.
+            # A read can be short: ACK only once the block is complete.
             block = b""
             while len(block) < blk_sz:
                 block += self.read(blk_sz - len(block))
             self.write(b"ACK\x00")
             received += block
 
-        # The Gupje PEEK loop is `for (i = 0; i <= size; i += block)`, so when
-        # size is an exact multiple of the block size it runs one extra
-        # iteration: a zero-byte send (no data) followed by a final ACK round.
-        # For non-multiple sizes there is no extra round, so acking here would
-        # desync the stream.
+        # After an exact multiple of the block size, the device sends one empty block.
         if size > 0 and size % self.transmission_size == 0:
+            try:
+                self.read(self.transmission_size)
+            except Exception:
+                pass  # a timeout is normal here
             self.write(b"ACK\x00")
 
         return received
@@ -101,9 +94,6 @@ class BaseArch_debugger():
             payload = payload[remaining:]
 
             self.write(send)
-            # Gupje acknowledges each written block with "OK"; reply with ACK so
-            # the device proceeds to the next block (or returns to its command
-            # loop after the last one).
             message = self.read(self.ok_read_size)
             if not message.startswith(b"OK"):
                 raise RuntimeError(f"Error writing data to device: expected OK, got {message!r}")

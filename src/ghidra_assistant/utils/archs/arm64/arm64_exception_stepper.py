@@ -28,9 +28,7 @@ class ARM64ExceptionStepper(ARM64Stepper):
             return current_el
 
         if c_insn_decoded.mnemonic == "smc":
-            # SMC normally targets EL3, but when execution already runs at EL2 there is
-            # no lower-privilege scratch trampoline that can program EL3 system registers.
-            # On those targets we must route through the active EL2 vector context instead.
+            # From EL2 we cannot program the EL3 registers, so use the EL2 vectors.
             if current_el == 2:
                 return 2
             if current_el < 3:

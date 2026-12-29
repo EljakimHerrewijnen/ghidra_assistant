@@ -76,6 +76,7 @@ TTBR1_EL1       = 59
 VTCR_EL2        = 60
 VTTBR_EL2       = 61
 HCR_EL2         = 62
+TPIDR_EL0       = 63 # 0 if the stub keeps X15 in it
 
 
 # Debugger registers
@@ -151,6 +152,7 @@ class ARM64_Concrete_State:
             TCR_EL3: 0x{self.TCR_EL3:16x}\tTCR_EL2: 0x{self.TCR_EL2:16x}\tTCR_EL1: 0x{self.TCR_EL1:16x}
             VTCR_EL2: 0x{self.VTCR_EL2:16x}\tVTTBR_EL2: 0x{self.VTTBR_EL2:16x}
             ELR_EL3: 0x{self.ELR_EL3:16x}\tELR_EL2: 0x{self.ELR_EL2:16x}\tELR_EL1: 0x{self.ELR_EL1:16x}
+            TPIDR_EL0: 0x{self.TPIDR_EL0:16x}
             current_el: 0x{self.R_CURRENT_EL.get_exception_level()}
         """
         return special_state
@@ -395,6 +397,14 @@ class ARM64_Concrete_State:
     @HCR_EL2.setter
     def HCR_EL2(self, value : bytes):
         self.write_config(HCR_EL2, value)
+
+    @property
+    def TPIDR_EL0(self):
+        return self.read_config(TPIDR_EL0)
+
+    @TPIDR_EL0.setter
+    def TPIDR_EL0(self, value : int):
+        self.write_config(TPIDR_EL0, value)
 
     # ================ TCR_EL ================
 

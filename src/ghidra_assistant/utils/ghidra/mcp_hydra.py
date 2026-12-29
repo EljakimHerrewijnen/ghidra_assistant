@@ -68,8 +68,7 @@ def _is_address_key(key: str) -> bool:
 def _sanitize_address_value(value: str) -> str:
 	if not isinstance(value, str) or ":" not in value:
 		return value
-	# Keep behavior simple and fast: only strip prefixes from namespace-like address
-	# strings such as "ram:000c2404" or "stack:0x401000".
+	# Strip the prefix of addresses like "ram:000c2404".
 	candidate = value.rsplit(":", 1)[-1].strip()
 	if _HEX_ADDRESS_RE.fullmatch(candidate):
 		return candidate
@@ -327,8 +326,7 @@ class MCPHydraBackend(GhidraBackend):
 		if isinstance(project_info, dict):
 			project_value = _get_first(project_info, "name", "project")
 		if project_name and project_value not in (None, "", project_name):
-			# When the caller supplies a project_name, keep direct mode permissive only if
-			# the file_name already disambiguates the instance.
+			# Another project is fine only if file_name identifies the instance.
 			if not file_name:
 				return None
 
@@ -1218,8 +1216,6 @@ class MCPHydraBackend(GhidraBackend):
 		"""Normalize accepted color names for the Hydra API."""
 		prefix = "java.awt.Color."
 		if isinstance(color, str) and color.startswith(prefix):
-			# API supports constants and fully-qualified constants.
-			# Convert to constant for consistency.
 			return color[len(prefix):]
 		return color
 

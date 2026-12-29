@@ -12,11 +12,7 @@ from ...emulator.base_emulator import BaseEmulator
 
 _log = logging.getLogger(__name__)
 
-# ---------------------------------------------------------------------------
-# Set of register names whose read/write is routed through get/set_register.
-# __getattr__/__setattr__ normalise to uppercase before lookup so lowercase
-# aliases (e.g. "pc") work transparently.
-# ---------------------------------------------------------------------------
+# Registers available as attributes, in upper or lower case.
 _ARM64_KNOWN_REGS: frozenset[str] = frozenset(
     {f"X{i}" for i in range(31)}
     | {f"W{i}" for i in range(31)}
@@ -32,7 +28,7 @@ _ARM64_KNOWN_REGS: frozenset[str] = frozenset(
         "TTBR1_EL1",
         "TCR_EL1", "TCR_EL2", "TCR_EL3",
         "MAIR_EL1", "MAIR_EL2", "MAIR_EL3",
-        "HCR_EL2", "VTCR_EL2", "VTTBR_EL2",
+        "HCR_EL2", "VTCR_EL2", "VTTBR_EL2", "TPIDR_EL0",
     }
 )
 

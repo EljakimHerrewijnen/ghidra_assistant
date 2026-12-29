@@ -1,13 +1,4 @@
-"""memwrite_region(check=...) verify+retry behaviour.
-
-Large POKEs over a lossy transport (e.g. the Exynos DWC3 BootROM) can drop or
-mangle individual blocks with no protocol-level error. `check=True` reads the
-region back and re-writes the runs that did not land, retrying until the region
-matches (or raising after max_retries). These tests stub the block-level POKE
-(`_memwrite_region_impl`) and the readback (`memdump_region`) with a dict-backed
-memory + corruption injection, so they exercise the verify/retry logic without a
-device.
-"""
+"""memwrite_region(check=True) on a fake transport that corrupts blocks."""
 from __future__ import annotations
 
 import struct
@@ -18,9 +9,7 @@ from ghidra_assistant.utils.debugger.debugger_archs.ga_arm64 import GA_arm64_deb
 
 
 def _install_lossy_memory(dbg, corrupt_first=(), corrupt_always=()):
-    """Back `dbg` with a dict memory. Offsets (relative to each POKE's base) in
-    `corrupt_first` are stored inverted on their FIRST write and correctly on any
-    retry (a transient glitch); `corrupt_always` are always stored inverted."""
+    """Back `dbg` with a dict. `corrupt_first` fails on the first write, `corrupt_always` on every write."""
     mem: dict[int, int] = {}
     state = {"first": set(corrupt_first), "always": set(corrupt_always), "writes": 0}
 
@@ -107,7 +96,7 @@ def test_check_raises_on_unrecoverable_corruption():
 
     data = bytes(range(256)) * 8
     with pytest.raises(RuntimeError, match="still wrong after"):
-        dbg.memwrite_region(base, data, check=True, max_retries=3)
+        dbg.memwrite_region(base, data, check=True, passes=3)
 
 
 def test_check_clean_write_needs_no_retry():

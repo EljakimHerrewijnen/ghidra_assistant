@@ -3,10 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 
-# ---------------------------------------------------------------------------
-# Register maps: built lazily inside functions to avoid hard import errors
-# when unicorn is installed but a specific arch constant file is missing.
-# ---------------------------------------------------------------------------
+# Built on first use, so a missing unicorn arch does not break the import.
 
 def _build_arm64_reg_map() -> dict[str, int]:
     import unicorn.arm64_const as c
@@ -56,6 +53,7 @@ def _build_arm64_reg_map() -> dict[str, int]:
         ("HCR_EL2",   "UC_ARM64_REG_HCR_EL2"),
         ("VTCR_EL2",  "UC_ARM64_REG_VTCR_EL2"),
         ("VTTBR_EL2", "UC_ARM64_REG_VTTBR_EL2"),
+        ("TPIDR_EL0", "UC_ARM64_REG_TPIDR_EL0"),
     ]
     for name, attr in _extras:
         v = getattr(c, attr, None)
@@ -156,10 +154,6 @@ def _build_x86_reg_map() -> dict[str, int]:
             m[name] = v
     return m
 
-
-# ---------------------------------------------------------------------------
-# Backend
-# ---------------------------------------------------------------------------
 
 class UnicornBackend:
     def __init__(self, arch: str, mode: str, init_uc: bool = True) -> None:
