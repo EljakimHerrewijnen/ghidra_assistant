@@ -95,7 +95,7 @@ def test_check_raises_on_unrecoverable_corruption():
     mem, state = _install_lossy_memory(dbg, corrupt_always={base + 0x400})
 
     data = bytes(range(256)) * 8
-    with pytest.raises(RuntimeError, match="still wrong after"):
+    with pytest.raises(IOError, match="still mismatched after"):
         dbg.memwrite_region(base, data, check=True, passes=3)
 
 
